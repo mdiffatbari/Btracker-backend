@@ -31,10 +31,44 @@ async function run() {
 
     const roomCollection = client.db('hotelDB').collection('rooms')
 
-    app.get('/rooms', async(req, res) => {
+    app.get('/rooms', async (req, res) => {
       const result = await roomCollection.find().toArray();
       res.send(result);
     })
+
+    /* ========================================================== */
+
+
+    app.get('/top-rooms', async (req, res) => {
+      const allRooms = await roomCollection.find().toArray();
+
+
+      const withAverage = allRooms.map(room => {
+        const ratings = room.reviews?.map(r => r.rating) || [];
+        const avg = ratings.length > 0 ? ratings.reduce((a, b) => a + b, 0) / ratings.length : 0;
+        return { ...room, avgRating: avg };
+      });
+
+
+      const topRooms = withAverage
+        .sort((a, b) => b.avgRating - a.avgRating)
+        .slice(0, 6);
+
+      res.send(topRooms);
+    });
+
+    const { ObjectId } = require('mongodb');
+
+    app.get('/rooms/:id', async (req, res) => {
+      const id = req.params.id;
+      const room = await roomCollection.findOne({ _id: new ObjectId(id) });
+      res.send(room);
+    });
+
+
+
+
+    /* ========================================================== */
 
 
     // Send a ping to confirm a successful connection
@@ -49,9 +83,9 @@ run().catch(console.dir);
 
 
 app.get('/', (req, res) => {
-    res.send('hotel server is running smoothly')
+  res.send('hotel server is running smoothly')
 });
 
 app.listen(port, () => {
-    console.log(`hotel server is running on port ${port}`)
+  console.log(`hotel server is running on port ${port}`)
 })
