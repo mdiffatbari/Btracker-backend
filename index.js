@@ -24,17 +24,28 @@ async function run() {
     const roomCollection = client.db('hotelDB').collection('rooms');
     const bookingCollection = client.db('hotelDB').collection('bookings');
 
+    // ✅ Rooms with server-side price filtering
     app.get('/rooms', async (req, res) => {
-      const result = await roomCollection.find().toArray();
+      const minPrice = parseFloat(req.query.minPrice);
+      const maxPrice = parseFloat(req.query.maxPrice);
+
+      const priceFilter = {};
+      if (!isNaN(minPrice)) priceFilter.$gte = minPrice;
+      if (!isNaN(maxPrice)) priceFilter.$lte = maxPrice;
+
+      const query = Object.keys(priceFilter).length > 0 ? { price: priceFilter } : {};
+      const result = await roomCollection.find(query).toArray();
       res.send(result);
     });
 
+    // Get room by ID
     app.get('/rooms/:id', async (req, res) => {
       const id = req.params.id;
       const room = await roomCollection.findOne({ _id: new ObjectId(id) });
       res.send(room);
     });
 
+    // Top rooms based on average review
     app.get('/top-rooms', async (req, res) => {
       const allRooms = await roomCollection.find().toArray();
       const withAverage = allRooms.map(room => {
@@ -46,7 +57,7 @@ async function run() {
       res.send(topRooms);
     });
 
-    
+    // Book a room (prevent duplicate booking for same room/date)
     app.post('/bookings', async (req, res) => {
       const booking = req.body;
 
@@ -63,7 +74,7 @@ async function run() {
       res.send(result);
     });
 
-    
+    // Get bookings by user email
     app.get('/bookings', async (req, res) => {
       const email = req.query.email;
       const query = email ? { userEmail: email } : {};
@@ -71,7 +82,7 @@ async function run() {
       res.send(result);
     });
 
-    
+    // Submit a review
     app.post('/reviews', async (req, res) => {
       const { roomId, user, rating, comment } = req.body;
 
@@ -94,18 +105,32 @@ async function run() {
       res.send(result);
     });
 
+    // Get all reviews from all rooms
+    app.get('/all-reviews', async (req, res) => {
+      const rooms = await roomCollection.find().project({ reviews: 1, title: 1 }).toArray();
+      const allReviews = rooms.flatMap(room =>
+        (room.reviews || []).map(r => ({
+          ...r,
+          roomTitle: room.title,
+        }))
+      );
+      res.send(allReviews);
+    });
+
+    // Test connection
     await client.db("admin").command({ ping: 1 });
-    console.log("Connected to MongoDB");
+    console.log("✅ Connected to MongoDB");
   } finally {
-    // await client.close();
+    // Don't close the client to keep the server running
   }
 }
+
 run().catch(console.dir);
 
 app.get('/', (req, res) => {
-  res.send('hotel server is running smoothly');
+  res.send('Hotel server is running smoothly');
 });
 
 app.listen(port, () => {
-  console.log(`hotel server is running on port ${port}`);
+  console.log(`Hotel Server running on http://localhost:${port}`);
 });
