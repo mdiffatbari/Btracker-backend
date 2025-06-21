@@ -71,6 +71,29 @@ async function run() {
       res.send(result);
     });
 
+    // Submit a review
+    app.post('/reviews', async (req, res) => {
+      const { roomId, user, rating, comment } = req.body;
+
+      if (!roomId || !user || !rating || !comment) {
+        return res.status(400).send({ message: 'Invalid review data' });
+      }
+
+      const review = {
+        user,
+        rating: parseInt(rating),
+        comment,
+        timestamp: new Date()
+      };
+
+      const result = await roomCollection.updateOne(
+        { _id: new ObjectId(roomId) },
+        { $push: { reviews: review } }
+      );
+
+      res.send(result);
+    });
+
     await client.db("admin").command({ ping: 1 });
     console.log("Connected to MongoDB");
   } finally {
@@ -80,7 +103,7 @@ async function run() {
 run().catch(console.dir);
 
 app.get('/', (req, res) => {
-  res.send('hotel server is running smoothly')
+  res.send('hotel server is running smoothly');
 });
 
 app.listen(port, () => {
