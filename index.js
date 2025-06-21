@@ -119,9 +119,9 @@ async function run() {
 
     // Test connection
     await client.db("admin").command({ ping: 1 });
-    console.log("✅ Connected to MongoDB");
+    console.log("Connected to MongoDB");
   } finally {
-    // Don't close the client to keep the server running
+    
   }
 }
 
