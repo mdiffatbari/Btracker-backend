@@ -24,7 +24,7 @@ async function run() {
     const roomCollection = client.db('hotelDB').collection('rooms');
     const bookingCollection = client.db('hotelDB').collection('bookings');
 
-    // ✅ Rooms with server-side price filtering
+    // Rooms with price filtering
     app.get('/rooms', async (req, res) => {
       const minPrice = parseFloat(req.query.minPrice);
       const maxPrice = parseFloat(req.query.maxPrice);
@@ -45,7 +45,7 @@ async function run() {
       res.send(room);
     });
 
-    // Top rooms based on average review
+    // Top rooms
     app.get('/top-rooms', async (req, res) => {
       const allRooms = await roomCollection.find().toArray();
       const withAverage = allRooms.map(room => {
@@ -57,7 +57,7 @@ async function run() {
       res.send(topRooms);
     });
 
-    // Book a room (prevent duplicate booking for same room/date)
+    // Book a room
     app.post('/bookings', async (req, res) => {
       const booking = req.body;
 
@@ -81,6 +81,33 @@ async function run() {
       const result = await bookingCollection.find(query).toArray();
       res.send(result);
     });
+
+    /* =================================== */
+    // Cancel booking by ID with date check
+    app.delete('/bookings/:id', async (req, res) => {
+      const id = req.params.id;
+      const booking = await bookingCollection.findOne({ _id: new ObjectId(id) });
+
+      if (!booking) {
+        return res.status(404).send({ message: 'Booking not found' });
+      }
+
+      const bookingDate = new Date(booking.date);
+      const today = new Date();
+      today.setHours(0, 0, 0, 0); // Ignore time
+
+      const timeDiff = bookingDate.getTime() - today.getTime();
+      const daysDiff = timeDiff / (1000 * 60 * 60 * 24);
+
+      if (daysDiff <= 1) {
+        return res.status(403).send({ message: 'Cannot cancel booking within 1 day of the date' });
+      }
+
+      const result = await bookingCollection.deleteOne({ _id: new ObjectId(id) });
+      res.send(result);
+    });
+
+    /* =================================== */
 
     // Submit a review
     app.post('/reviews', async (req, res) => {
@@ -117,11 +144,14 @@ async function run() {
       res.send(allReviews);
     });
 
+    /* ================================= */
+    /* ================================= */
+
     // Test connection
     await client.db("admin").command({ ping: 1 });
     console.log("Connected to MongoDB");
   } finally {
-    
+
   }
 }
 
@@ -132,5 +162,5 @@ app.get('/', (req, res) => {
 });
 
 app.listen(port, () => {
-  console.log(`Hotel Server running on http://localhost:${port}`);
+  console.log(`Hotel Server running on port ${port}`);
 });
