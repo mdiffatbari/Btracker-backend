@@ -46,7 +46,7 @@ async function run() {
       res.send(topRooms);
     });
 
-    // Booking - prevent double booking for same room & date
+    
     app.post('/bookings', async (req, res) => {
       const booking = req.body;
 
@@ -63,7 +63,7 @@ async function run() {
       res.send(result);
     });
 
-    // Bookings by user email
+    
     app.get('/bookings', async (req, res) => {
       const email = req.query.email;
       const query = email ? { userEmail: email } : {};
@@ -71,7 +71,7 @@ async function run() {
       res.send(result);
     });
 
-    // Submit a review
+    
     app.post('/reviews', async (req, res) => {
       const { roomId, user, rating, comment } = req.body;
 
