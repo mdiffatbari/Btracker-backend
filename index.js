@@ -20,7 +20,7 @@ const client = new MongoClient(uri, {
 
 async function run() {
   try {
-    //await client.connect();
+    await client.connect();
     const roomCollection = client.db('hotelDB').collection('rooms');
     const bookingCollection = client.db('hotelDB').collection('bookings');
 
@@ -143,6 +143,51 @@ async function run() {
       );
       res.send(allReviews);
     });
+
+
+    
+    const wishlistCollection = client.db('hotelDB').collection('wishlist');
+
+    // Add to wishlist
+    app.post('/wishlist', async (req, res) => {
+      const item = req.body;
+
+      if (!item.userEmail || !item.roomId) {
+        return res.status(400).send({ message: 'Missing required fields' });
+      }
+
+      // Prevent duplicate wishlist entries
+      const exists = await wishlistCollection.findOne({
+        userEmail: item.userEmail,
+        roomId: item.roomId
+      });
+
+      if (exists) {
+        return res.status(409).send({ message: 'Already in wishlist' });
+      }
+
+      const result = await wishlistCollection.insertOne(item);
+      res.send(result);
+    });
+
+    // Get wishlist items for a user
+    app.get('/wishlist', async (req, res) => {
+      const email = req.query.email;
+      if (!email) return res.status(400).send({ message: 'Email required' });
+      const items = await wishlistCollection.find({ userEmail: email }).toArray();
+      res.send(items);
+    });
+
+    // Delete from wishlist
+    app.delete('/wishlist/:id', async (req, res) => {
+      const id = req.params.id;
+      const result = await wishlistCollection.deleteOne({ _id: new ObjectId(id) });
+      res.send(result);
+    });
+
+
+
+
 
     /* ================================= */
     /* ================================= */
