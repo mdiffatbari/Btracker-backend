@@ -6,10 +6,13 @@ const { MongoClient, ServerApiVersion, ObjectId } = require('mongodb');
 const app = express();
 const port = process.env.PORT || 3000;
 
+// Middleware
 app.use(cors());
 app.use(express.json());
 
+// MongoDB URI
 const uri = `mongodb+srv://${process.env.DB_USER}:${process.env.DB_PASS}@cluster0.m7thtuu.mongodb.net/?retryWrites=true&w=majority&appName=Cluster0`;
+
 const client = new MongoClient(uri, {
   serverApi: {
     version: ServerApiVersion.v1,
@@ -20,192 +23,104 @@ const client = new MongoClient(uri, {
 
 async function run() {
   try {
-    await client.connect();
-    const roomCollection = client.db('hotelDB').collection('rooms');
-    const bookingCollection = client.db('hotelDB').collection('bookings');
+    // Collections
+    const userCollection = client.db('btrackerDB').collection('users');
+    const taskCollection = client.db('btrackerDB').collection('tasks');
 
-    // Rooms with price filtering
-    app.get('/rooms', async (req, res) => {
-      const minPrice = parseFloat(req.query.minPrice);
-      const maxPrice = parseFloat(req.query.maxPrice);
+    /* ================= USERS ================= */
 
-      const priceFilter = {};
-      if (!isNaN(minPrice)) priceFilter.$gte = minPrice;
-      if (!isNaN(maxPrice)) priceFilter.$lte = maxPrice;
+    // Save user (after login/signup)
+    app.post('/users', async (req, res) => {
+      const user = req.body;
 
-      const query = Object.keys(priceFilter).length > 0 ? { price: priceFilter } : {};
-      const result = await roomCollection.find(query).toArray();
+      const exists = await userCollection.findOne({ email: user.email });
+      if (exists) {
+        return res.send({ message: 'User already exists' });
+      }
+
+      const result = await userCollection.insertOne(user);
       res.send(result);
     });
 
-    // Get room by ID
-    app.get('/rooms/:id', async (req, res) => {
-      const id = req.params.id;
-      const room = await roomCollection.findOne({ _id: new ObjectId(id) });
-      res.send(room);
+    // Get user by email
+    app.get('/users/:email', async (req, res) => {
+      const email = req.params.email;
+      const user = await userCollection.findOne({ email });
+      res.send(user);
     });
 
-    // Top rooms
-    app.get('/top-rooms', async (req, res) => {
-      const allRooms = await roomCollection.find().toArray();
-      const withAverage = allRooms.map(room => {
-        const ratings = room.reviews?.map(r => r.rating) || [];
-        const avg = ratings.length > 0 ? ratings.reduce((a, b) => a + b, 0) / ratings.length : 0;
-        return { ...room, avgRating: avg };
-      });
-      const topRooms = withAverage.sort((a, b) => b.avgRating - a.avgRating).slice(0, 6);
-      res.send(topRooms);
-    });
+    /* ================= TASKS ================= */
 
-    // Book a room
-    app.post('/bookings', async (req, res) => {
-      const booking = req.body;
-
-      const existingBooking = await bookingCollection.findOne({
-        roomId: booking.roomId,
-        date: booking.date
-      });
-
-      if (existingBooking) {
-        return res.status(409).send({ message: 'Room already booked for this date.' });
-      }
-
-      const result = await bookingCollection.insertOne(booking);
-      res.send(result);
-    });
-
-    // Get bookings by user email
-    app.get('/bookings', async (req, res) => {
-      const email = req.query.email;
-      const query = email ? { userEmail: email } : {};
-      const result = await bookingCollection.find(query).toArray();
-      res.send(result);
-    });
-
-    /* =================================== */
-    // Cancel booking by ID with date check
-    app.delete('/bookings/:id', async (req, res) => {
-      const id = req.params.id;
-      const booking = await bookingCollection.findOne({ _id: new ObjectId(id) });
-
-      if (!booking) {
-        return res.status(404).send({ message: 'Booking not found' });
-      }
-
-      const bookingDate = new Date(booking.date);
-      const today = new Date();
-      today.setHours(0, 0, 0, 0); // Ignore time
-
-      const timeDiff = bookingDate.getTime() - today.getTime();
-      const daysDiff = timeDiff / (1000 * 60 * 60 * 24);
-
-      if (daysDiff <= 1) {
-        return res.status(403).send({ message: 'Cannot cancel booking within 1 day of the date' });
-      }
-
-      const result = await bookingCollection.deleteOne({ _id: new ObjectId(id) });
-      res.send(result);
-    });
-
-    /* =================================== */
-
-    // Submit a review
-    app.post('/reviews', async (req, res) => {
-      const { roomId, user, rating, comment } = req.body;
-
-      if (!roomId || !user || !rating || !comment) {
-        return res.status(400).send({ message: 'Invalid review data' });
-      }
-
-      const review = {
-        user,
-        rating: parseInt(rating),
-        comment,
-        timestamp: new Date()
+    // Add task
+    app.post('/tasks', async (req, res) => {
+      const task = {
+        title: req.body.title,
+        description: req.body.description || '',
+        status: 'pending',
+        userEmail: req.body.userEmail,
+        createdAt: new Date()
       };
 
-      const result = await roomCollection.updateOne(
-        { _id: new ObjectId(roomId) },
-        { $push: { reviews: review } }
-      );
-
+      const result = await taskCollection.insertOne(task);
       res.send(result);
     });
 
-    // Get all reviews from all rooms
-    app.get('/all-reviews', async (req, res) => {
-      const rooms = await roomCollection.find().project({ reviews: 1, title: 1 }).toArray();
-      const allReviews = rooms.flatMap(room =>
-        (room.reviews || []).map(r => ({
-          ...r,
-          roomTitle: room.title,
-        }))
-      );
-      res.send(allReviews);
-    });
-
-
-    
-    const wishlistCollection = client.db('hotelDB').collection('wishlist');
-
-    // Add to wishlist
-    app.post('/wishlist', async (req, res) => {
-      const item = req.body;
-
-      if (!item.userEmail || !item.roomId) {
-        return res.status(400).send({ message: 'Missing required fields' });
-      }
-
-      // Prevent duplicate wishlist entries
-      const exists = await wishlistCollection.findOne({
-        userEmail: item.userEmail,
-        roomId: item.roomId
-      });
-
-      if (exists) {
-        return res.status(409).send({ message: 'Already in wishlist' });
-      }
-
-      const result = await wishlistCollection.insertOne(item);
-      res.send(result);
-    });
-
-    // Get wishlist items for a user
-    app.get('/wishlist', async (req, res) => {
+    // Get tasks by user
+    app.get('/tasks', async (req, res) => {
       const email = req.query.email;
-      if (!email) return res.status(400).send({ message: 'Email required' });
-      const items = await wishlistCollection.find({ userEmail: email }).toArray();
-      res.send(items);
-    });
-
-    // Delete from wishlist
-    app.delete('/wishlist/:id', async (req, res) => {
-      const id = req.params.id;
-      const result = await wishlistCollection.deleteOne({ _id: new ObjectId(id) });
+      const query = email ? { userEmail: email } : {};
+      const result = await taskCollection.find(query).sort({ createdAt: -1 }).toArray();
       res.send(result);
     });
 
+    // Update task
+    app.patch('/tasks/:id', async (req, res) => {
+      const id = req.params.id;
+      const updatedTask = req.body;
 
+      const result = await taskCollection.updateOne(
+        { _id: new ObjectId(id) },
+        { $set: updatedTask }
+      );
 
+      res.send(result);
+    });
 
+    // Update task status
+    app.patch('/tasks/status/:id', async (req, res) => {
+      const id = req.params.id;
+      const { status } = req.body;
 
-    /* ================================= */
-    /* ================================= */
+      const result = await taskCollection.updateOne(
+        { _id: new ObjectId(id) },
+        { $set: { status } }
+      );
 
-    // Test connection
-    await client.db("admin").command({ ping: 1 });
-    console.log("Connected to MongoDB");
+      res.send(result);
+    });
+
+    // Delete task
+    app.delete('/tasks/:id', async (req, res) => {
+      const id = req.params.id;
+      const result = await taskCollection.deleteOne({ _id: new ObjectId(id) });
+      res.send(result);
+    });
+
+    /* ================= TEST ================= */
+
+    /* await client.db('admin').command({ ping: 1 });
+    console.log('✅ MongoDB connected successfully'); */
   } finally {
-
   }
 }
 
 run().catch(console.dir);
 
+// Root
 app.get('/', (req, res) => {
-  res.send('Hotel server is running smoothly');
+  res.send('Btracker server is running 🚀');
 });
 
 app.listen(port, () => {
-  console.log(`Hotel Server running on port ${port}`);
+  console.log(`🚀 Btracker server running on port ${port}`);
 });
